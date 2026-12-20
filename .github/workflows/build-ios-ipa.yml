@@ -1,0 +1,78 @@
+name: Build Antigravity iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-cloud-pwa
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Generate 1024x1024 AppIcon PNG
+        run: |
+          mkdir -p ios/Antigravity/Assets.xcassets/AppIcon.appiconset
+          sips -s format png -z 1024 1024 web/antigravity-icon.png \
+            --out ios/Antigravity/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          ls -lh ios/Antigravity/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+      - name: Install XcodeGen & generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+
+      - name: Build unsigned Release iOS app
+        run: |
+          cd ios
+          xcodebuild \
+            -project Antigravity.xcodeproj \
+            -scheme Antigravity \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package Antigravity-iOS.ipa
+        run: |
+          mkdir -p ios/dist/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Antigravity.app ios/dist/Payload/
+          cd ios/dist
+          zip -r -9 Antigravity-iOS.ipa Payload
+          ls -lh Antigravity-iOS.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Antigravity-iOS-IPA
+          path: ios/dist/Antigravity-iOS.ipa
+          retention-days: 90
+
+      - name: Publish to GitHub Release (ios-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest ios/dist/Antigravity-iOS.ipa --clobber
+          else
+            gh release create ios-latest ios/dist/Antigravity-iOS.ipa \
+              --target "${GITHUB_REF_NAME}" \
+              --title "Antigravity iOS App (Latest IPA)" \
+              --notes "Unsigned iOS SwiftUI app (.ipa) pre-configured for Antigravity Cloud. Install via SideStore, AltStore, Sideloadly, ESign, or TrollStore."
+          fi

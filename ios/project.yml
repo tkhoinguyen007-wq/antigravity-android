@@ -1,0 +1,33 @@
+name: Antigravity
+options:
+  bundleIdPrefix: com.tkhoinguyen.agy
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "2.42.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  Antigravity:
+    type: application
+    platform: iOS
+    sources:
+      - path: Antigravity
+    info:
+      path: Antigravity/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tkhoinguyen.agy.ios
+        PRODUCT_NAME: Antigravity
+        INFOPLIST_FILE: Antigravity/Info.plist
+        DEVELOPMENT_ASSET_PATHS: ""
+        ENABLE_PREVIEWS: NO
