@@ -1,0 +1,9 @@
+{$AGY_DOMAIN} {
+    encode zstd gzip
+
+    reverse_proxy antigravity-cloud:8080 {
+        # Flush immediately so ConnectRPC streams & SSE updates reach iPhone in real time
+        flush_interval -1
+        header_up X-Forwarded-Proto https
+    }
+}

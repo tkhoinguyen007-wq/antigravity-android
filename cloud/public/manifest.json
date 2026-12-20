@@ -1,0 +1,28 @@
+{
+  "name": "Antigravity",
+  "short_name": "Antigravity",
+  "description": "Google Antigravity Autonomous AI Coding IDE — Cloud iOS PWA",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0b0e17",
+  "theme_color": "#0b0e17",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/antigravity-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/antigravity-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

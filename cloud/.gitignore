@@ -1,0 +1,3 @@
+# Local secrets and runtime data
+.env
+cloud-data/
