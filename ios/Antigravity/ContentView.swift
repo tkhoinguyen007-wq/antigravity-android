@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var showSettings: Bool = false
     @State private var isUnlocked: Bool = false
     @State private var authError: String? = nil
+    @State private var buttonOffsetY: CGFloat = 0
+    @GestureState private var dragOffsetY: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -41,20 +43,33 @@ struct ContentView: View {
 
             if settings.showFloatingButton && webStore.loadError == nil {
                 VStack {
+                    Spacer()
                     HStack {
                         Spacer()
                         Button {
                             showSettings = true
                         } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .frame(width: 34, height: 34)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .overlay(Circle().stroke(.white.opacity(0.15), lineWidth: 1))
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .frame(width: 30, height: 42)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(.white.opacity(0.14), lineWidth: 1)
+                                )
                         }
-                        .padding(.trailing, 12)
-                        .padding(.top, 6)
+                        .offset(y: buttonOffsetY + dragOffsetY)
+                        .gesture(
+                            DragGesture()
+                                .updating($dragOffsetY) { value, state, _ in
+                                    state = value.translation.height
+                                }
+                                .onEnded { value in
+                                    buttonOffsetY = min(max(buttonOffsetY + value.translation.height, -240), 200)
+                                }
+                        )
+                        .padding(.trailing, 4)
                     }
                     Spacer()
                 }

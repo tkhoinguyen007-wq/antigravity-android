@@ -51,6 +51,8 @@ jobs:
 
       - name: Package Antigravity-iOS.ipa
         run: |
+          plutil -p ios/build/Build/Products/Release-iphoneos/Antigravity.app/Info.plist
+          plutil -p ios/build/Build/Products/Release-iphoneos/Antigravity.app/Info.plist | grep -q "UILaunchScreen"
           mkdir -p ios/dist/Payload
           cp -R ios/build/Build/Products/Release-iphoneos/Antigravity.app ios/dist/Payload/
           cd ios/dist
