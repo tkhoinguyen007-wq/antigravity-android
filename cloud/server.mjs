@@ -667,6 +667,11 @@ function isCoreRpcPath(pathname) {
   );
 }
 
+const coreHttpsAgent = new https.Agent({
+  keepAlive: true,
+  rejectUnauthorized: false
+});
+
 function proxyToCoreHttp(req, res) {
   const headers = filterHeaders(req.headers, {
     host: `127.0.0.1:${CORE_PORT}`
@@ -683,6 +688,7 @@ function proxyToCoreHttp(req, res) {
       method: req.method,
       path: req.url,
       headers,
+      agent: coreHttpsAgent,
       rejectUnauthorized: false
     },
     (proxyRes) => {
@@ -701,13 +707,15 @@ function proxyToCoreHttp(req, res) {
         error: 'Antigravity Core is starting or unavailable',
         detail: err.message
       });
-    } else {
+    } else if (!res.writableEnded) {
       res.end();
     }
   });
 
-  req.on('close', () => {
-    if (!proxyReq.destroyed) proxyReq.destroy();
+  res.on('close', () => {
+    if (!res.writableEnded && !proxyReq.destroyed) {
+      proxyReq.destroy();
+    }
   });
 
   req.pipe(proxyReq);
@@ -737,13 +745,15 @@ function proxyToLocalDevPort(req, res, targetPort, targetPath) {
   proxyReq.on('error', (err) => {
     if (!res.headersSent) {
       sendJson(res, 502, { error: `Preview port ${targetPort} unreachable`, detail: err.message });
-    } else {
+    } else if (!res.writableEnded) {
       res.end();
     }
   });
 
-  req.on('close', () => {
-    if (!proxyReq.destroyed) proxyReq.destroy();
+  res.on('close', () => {
+    if (!res.writableEnded && !proxyReq.destroyed) {
+      proxyReq.destroy();
+    }
   });
 
   req.pipe(proxyReq);
@@ -864,7 +874,7 @@ const server = http.createServer(async (req, res) => {
         }
       }, 20_000);
 
-      req.on('close', () => {
+      res.on('close', () => {
         clearInterval(keepAlive);
         sseClients.delete(res);
       });
