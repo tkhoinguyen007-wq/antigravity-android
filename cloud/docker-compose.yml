@@ -30,7 +30,7 @@ services:
     depends_on:
       - antigravity-cloud
     environment:
-      - AGY_DOMAIN=${AGY_DOMAIN:?Set AGY_DOMAIN in .env when using --profile https}
+      - AGY_DOMAIN=${AGY_DOMAIN:-localhost}
     ports:
       - "80:80"
       - "443:443"
