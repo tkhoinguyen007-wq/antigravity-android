@@ -483,7 +483,22 @@
       '#agy-oauth-sheet .agy-btn-ghost { background: transparent; color: #94a3b8; margin-top: 6px; height: 38px; font-size: 13px; }',
       '#agy-oauth-sheet input { width: 100%; height: 44px; border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.8); color: #f8fafc; padding: 0 12px; font-size: 16px; box-sizing: border-box; outline: none; }',
       '#agy-oauth-sheet input:focus { border-color: #38bdf8; }',
-      '#agy-oauth-msg { margin-top: 8px; font-size: 12.5px; min-height: 18px; color: #f87171; }'
+      '#agy-oauth-msg { margin-top: 8px; font-size: 12.5px; min-height: 18px; color: #f87171; }',
+      /* iOS File & Folder Importer inside Add Folder modal (z-[5100]) */
+      '#agy-ios-folder-picker-bar { margin: 8px 12px 10px; padding: 12px; border-radius: 14px; background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.32); color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; }',
+      '#agy-ios-folder-picker-bar .agy-fp-title { font-size: 12.5px; font-weight: 700; color: #38bdf8; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }',
+      '#agy-ios-folder-picker-bar .agy-fp-name { width: 100%; height: 38px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(2, 6, 23, 0.65); color: #f8fafc; padding: 0 10px; font-size: 16px; box-sizing: border-box; outline: none; margin-bottom: 8px; }',
+      '#agy-ios-folder-picker-bar .agy-fp-name:focus { border-color: #38bdf8; }',
+      '#agy-ios-folder-picker-bar .agy-fp-actions { display: flex; gap: 8px; flex-wrap: wrap; }',
+      '#agy-ios-folder-picker-bar .agy-fp-btn { position: relative; flex: 1 1 135px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 10px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation; overflow: hidden; user-select: none; -webkit-user-select: none; box-sizing: border-box; }',
+      '#agy-ios-folder-picker-bar .agy-fp-btn-primary { background: #38bdf8; color: #082f49; }',
+      '#agy-ios-folder-picker-bar .agy-fp-btn-secondary { background: rgba(148, 163, 184, 0.18); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }',
+      '#agy-ios-folder-picker-bar .agy-fp-btn input[type="file"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 16px; }',
+      '#agy-ios-folder-picker-bar .agy-fp-status { margin-top: 8px; font-size: 12px; color: #94a3b8; line-height: 1.4; }',
+      '#agy-ios-folder-picker-bar .agy-fp-chips-wrap { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.16); }',
+      '#agy-ios-folder-picker-bar .agy-fp-chips-label { font-size: 11.5px; color: #94a3b8; margin-bottom: 6px; }',
+      '#agy-ios-folder-picker-bar .agy-fp-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 86px; overflow-y: auto; }',
+      '#agy-ios-folder-picker-bar .agy-fp-chip { border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(30, 41, 59, 0.8); color: #e2e8f0; border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer; touch-action: manipulation; }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -703,6 +718,273 @@
     window.visualViewport.addEventListener('scroll', syncVv, { passive: true });
   }
 
+  // ---- iOS File / ZIP / Cloud Folder Importer for "Add Folder" Modal --------
+  function setReactInputValue(inputEl, val) {
+    if (!inputEl) return;
+    try {
+      var desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+      if (desc && typeof desc.set === 'function') {
+        desc.set.call(inputEl, val);
+      } else {
+        inputEl.value = val;
+      }
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (e) {}
+  }
+
+  function findModalConfirmButton(modalRoot, pathInput) {
+    var inputRow = pathInput && pathInput.parentElement;
+    var candidates = [];
+    if (inputRow) {
+      candidates = Array.prototype.slice.call(inputRow.querySelectorAll('button'));
+      if (candidates.length === 0 && inputRow.parentElement) {
+        candidates = Array.prototype.slice.call(inputRow.parentElement.querySelectorAll('button'));
+      }
+    }
+    if (candidates.length === 0) {
+      candidates = Array.prototype.slice.call(modalRoot.querySelectorAll('button'));
+    }
+    for (var i = 0; i < candidates.length; i++) {
+      var b = candidates[i];
+      if (b.closest('#agy-ios-folder-picker-bar')) continue;
+      var txt = (b.textContent || '').trim().toLowerCase();
+      if (txt && txt !== 'cancel' && txt !== 'hủy' && txt !== 'x' && !b.disabled) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  function selectUploadedFolderInModal(modalRoot, pathInput, folderPath, statusEl) {
+    setReactInputValue(pathInput, folderPath);
+    if (statusEl) {
+      statusEl.style.color = '#4ade80';
+      statusEl.textContent = '✓ Đã sẵn sàng: ' + folderPath + ' — đang chọn thư mục...';
+    }
+    setTimeout(function () {
+      var confirmBtn = findModalConfirmButton(modalRoot, pathInput);
+      if (confirmBtn && !confirmBtn.disabled) {
+        confirmBtn.click();
+      } else if (pathInput) {
+        pathInput.focus();
+        pathInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      }
+    }, 220);
+  }
+
+  function sanitizeFolderName(name) {
+    return String(name || '')
+      .replace(/\.zip$/i, '')
+      .replace(/[^\w\-. \u00C0-\u024F\u1E00-\u1EFF]+/g, '_')
+      .replace(/^\.+/, '')
+      .trim()
+      .slice(0, 64);
+  }
+
+  function inferProjectName(customName, files) {
+    var cleaned = sanitizeFolderName(customName);
+    if (cleaned) return cleaned;
+    if (files && files.length > 0) {
+      var first = files[0];
+      if (first.webkitRelativePath && first.webkitRelativePath.indexOf('/') > 0) {
+        var topDir = sanitizeFolderName(first.webkitRelativePath.split('/')[0]);
+        if (topDir) return topDir;
+      }
+      if (files.length === 1 && /\.zip$/i.test(first.name)) {
+        var zipBase = sanitizeFolderName(first.name);
+        if (zipBase) return zipBase;
+      }
+      var base = sanitizeFolderName(first.name.replace(/\.[^.]+$/, ''));
+      if (base) return base;
+    }
+    var now = new Date();
+    var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return 'ios-project-' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+  }
+
+  function enhanceInteractiveFolderPicker(modalRoot) {
+    if (!modalRoot || modalRoot.getAttribute('data-agy-ios-enhanced') === '1') return;
+    var inputs = modalRoot.querySelectorAll('input:not([type="file"]):not([type="checkbox"]):not([type="radio"])');
+    if (!inputs || inputs.length === 0) return;
+
+    var pathInput = null;
+    for (var i = 0; i < inputs.length; i++) {
+      if (!inputs[i].closest('#agy-ios-folder-picker-bar')) {
+        pathInput = inputs[i];
+        break;
+      }
+    }
+    if (!pathInput) return;
+
+    // Verify this overlay is actually a folder/path picker (value or placeholder looks like path, or has directory list)
+    var valStr = String(pathInput.value || '').trim();
+    var phStr = String(pathInput.getAttribute('placeholder') || '').toLowerCase();
+    var looksLikeFolderPicker =
+      valStr.charAt(0) === '/' ||
+      phStr.indexOf('path') !== -1 ||
+      phStr.indexOf('folder') !== -1 ||
+      phStr.indexOf('dir') !== -1 ||
+      phStr.indexOf('đường dẫn') !== -1 ||
+      phStr.indexOf('thư mục') !== -1;
+    if (!looksLikeFolderPicker) return;
+
+    modalRoot.setAttribute('data-agy-ios-enhanced', '1');
+
+    var bar = document.createElement('div');
+    bar.id = 'agy-ios-folder-picker-bar';
+    bar.innerHTML = [
+      '<div class="agy-fp-title"><span>📱 Nhập File / Thư mục từ iPhone lên AWS</span></div>',
+      '<input class="agy-fp-name" id="agy-fp-name-input" type="text" placeholder="Tên thư mục project mới (để trống = tự đặt)" autocomplete="off" autocapitalize="off" spellcheck="false" />',
+      '<div class="agy-fp-actions">',
+      '  <label class="agy-fp-btn agy-fp-btn-primary"><span>📁 Chọn File / .ZIP từ iPhone</span><input id="agy-fp-files-input" type="file" multiple /></label>',
+      '  <label class="agy-fp-btn agy-fp-btn-secondary"><span>📂 Chọn Thư mục</span><input id="agy-fp-dir-input" type="file" webkitdirectory multiple /></label>',
+      '</div>',
+      '<div class="agy-fp-status" id="agy-fp-status">Mẹo iPhone: chọn nhiều tệp cùng lúc, hoặc nén thư mục thành .zip trong ứng dụng Tệp (Files) rồi chọn — server sẽ tự giải nén!</div>',
+      '<div class="agy-fp-chips-wrap" id="agy-fp-chips-wrap" style="display:none">',
+      '  <div class="agy-fp-chips-label">☁️ Hoặc chọn nhanh thư mục có sẵn trên AWS:</div>',
+      '  <div class="agy-fp-chips" id="agy-fp-chips"></div>',
+      '</div>'
+    ].join('');
+
+    // Stop key events inside our custom folder-name box from triggering parent picker shortcuts
+    var nameInput = bar.querySelector('#agy-fp-name-input');
+    ['keydown', 'keyup', 'keypress', 'mousedown', 'touchstart', 'click'].forEach(function (evName) {
+      nameInput.addEventListener(evName, function (ev) { ev.stopPropagation(); });
+    });
+    bar.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+    bar.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+    var statusEl = bar.querySelector('#agy-fp-status');
+    var filesInput = bar.querySelector('#agy-fp-files-input');
+    var dirInput = bar.querySelector('#agy-fp-dir-input');
+
+    function handlePickedFiles(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      var files = Array.prototype.slice.call(fileList);
+      var projectName = inferProjectName(nameInput.value, files);
+      nameInput.value = projectName;
+
+      var isSingleZip = files.length === 1 && /\.zip$/i.test(files[0].name);
+      statusEl.style.color = '#38bdf8';
+      statusEl.textContent = isSingleZip
+        ? 'Đang tải và giải nén ' + files[0].name + ' vào /data/projects/' + projectName + '...'
+        : 'Đang tải 0/' + files.length + ' tệp vào /data/projects/' + projectName + '...';
+
+      var uploaded = 0;
+      var lastFolderPath = '/data/projects/' + projectName;
+
+      function uploadNext(idx) {
+        if (idx >= files.length) {
+          selectUploadedFolderInModal(modalRoot, pathInput, lastFolderPath, statusEl);
+          return Promise.resolve();
+        }
+        var f = files[idx];
+        var rel = f.webkitRelativePath || f.name || ('file-' + idx);
+        // Strip leading top-level folder when uploading via webkitdirectory if it matches projectName
+        if (f.webkitRelativePath && f.webkitRelativePath.indexOf('/') > 0) {
+          var parts = f.webkitRelativePath.split('/');
+          if (parts.length > 1) rel = parts.slice(1).join('/');
+        }
+        var qs =
+          'project=' + encodeURIComponent(projectName) +
+          '&relPath=' + encodeURIComponent(rel) +
+          '&extractZip=' + (isSingleZip ? '1' : '0');
+
+        return window.fetch('/api/cloud/projects/upload?' + qs, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: f
+        })
+          .then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (d) {
+              if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+              if (d.folderPath) lastFolderPath = d.folderPath;
+              uploaded += 1;
+              if (isSingleZip) {
+                statusEl.textContent = '✓ Đã giải nén ' + (d.extractedCount || 0) + ' tệp vào ' + lastFolderPath;
+              } else {
+                statusEl.textContent = 'Đang tải ' + uploaded + '/' + files.length + ' tệp...';
+              }
+              return uploadNext(idx + 1);
+            });
+          });
+      }
+
+      uploadNext(0).catch(function (err) {
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = 'Lỗi tải tệp: ' + ((err && err.message) || 'Không xác định');
+      });
+    }
+
+    filesInput.addEventListener('change', function () {
+      handlePickedFiles(filesInput.files);
+      filesInput.value = '';
+    });
+    dirInput.addEventListener('change', function () {
+      handlePickedFiles(dirInput.files);
+      dirInput.value = '';
+    });
+
+    // Insert right below the modal's input header row
+    var anchor = pathInput.closest('div');
+    if (anchor && anchor.parentElement && anchor.parentElement.parentElement) {
+      var headerRow = anchor.parentElement;
+      if (headerRow.nextSibling) {
+        headerRow.parentElement.insertBefore(bar, headerRow.nextSibling);
+      } else {
+        headerRow.parentElement.appendChild(bar);
+      }
+    } else {
+      modalRoot.appendChild(bar);
+    }
+
+    // Load existing AWS folders as 1-tap chips
+    window.fetch('/api/cloud/projects/list', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || !data.ok || !Array.isArray(data.folders) || data.folders.length === 0) return;
+        var wrap = bar.querySelector('#agy-fp-chips-wrap');
+        var chips = bar.querySelector('#agy-fp-chips');
+        if (!wrap || !chips) return;
+        chips.innerHTML = '';
+        data.folders.forEach(function (f) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'agy-fp-chip';
+          btn.textContent = '📁 ' + f.name;
+          btn.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectUploadedFolderInModal(modalRoot, pathInput, f.path, statusEl);
+          });
+          chips.appendChild(btn);
+        });
+        wrap.style.display = 'block';
+      })
+      .catch(function () {});
+  }
+
+  function installIosFolderPickerEnhancer() {
+    if (!document.body || typeof MutationObserver !== 'function') return;
+    var scanQueued = false;
+    function scan() {
+      scanQueued = false;
+      var overlays = document.querySelectorAll('[class*="z-[5100]"]');
+      for (var i = 0; i < overlays.length; i++) {
+        enhanceInteractiveFolderPicker(overlays[i]);
+      }
+    }
+    var obs = new MutationObserver(function () {
+      if (scanQueued) return;
+      scanQueued = true;
+      setTimeout(scan, 60);
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    scan();
+  }
+
   // ---- Bootstrap on DOM ready -----------------------------------------------
   injectCloudStyles();
   syncThemeColorMeta(resolvedTheme);
@@ -714,6 +996,7 @@
       setStatusPill('Đang khởi động Antigravity Core trên Cloud...', true);
     }
     connectCloudEvents();
+    installIosFolderPickerEnhancer();
 
     // Register Service Worker for standalone iOS PWA installability
     if (

@@ -935,6 +935,163 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // List existing project directories in WORKSPACE_DIR (/data/projects)
+    if (pathname === '/api/cloud/projects/list' && req.method === 'GET') {
+      try {
+        fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
+        const entries = fs.readdirSync(WORKSPACE_DIR, { withFileTypes: true })
+          .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+          .map((e) => ({
+            name: e.name,
+            path: path.join(WORKSPACE_DIR, e.name)
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        return sendJson(res, 200, { ok: true, root: WORKSPACE_DIR, folders: entries });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Create a new folder inside WORKSPACE_DIR (/data/projects/<name>)
+    if (pathname === '/api/cloud/projects/create' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const rawName = String(body.name || '').trim();
+        const safeName = rawName
+          .replace(/[^\p{L}\p{N}_\- .]+/gu, '_')
+          .replace(/^\.+/, '')
+          .trim()
+          .slice(0, 80);
+        if (!safeName) {
+          return sendJson(res, 400, { ok: false, error: 'Tên thư mục không hợp lệ.' });
+        }
+        const targetDir = safeResolve(WORKSPACE_DIR, safeName);
+        if (!targetDir || targetDir === WORKSPACE_DIR) {
+          return sendJson(res, 400, { ok: false, error: 'Đường dẫn thư mục không hợp lệ.' });
+        }
+        fs.mkdirSync(targetDir, { recursive: true });
+        return sendJson(res, 200, { ok: true, name: safeName, path: targetDir });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    // Stream-upload a file (or .zip archive to extract) from iOS Files into /data/projects/<project>/
+    if (pathname === '/api/cloud/projects/upload' && req.method === 'POST') {
+      const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB per file
+      const rawProject = String(parsedUrl.searchParams.get('project') || '').trim();
+      const safeProject = rawProject
+        .replace(/[^\p{L}\p{N}_\- .]+/gu, '_')
+        .replace(/^\.+/, '')
+        .trim()
+        .slice(0, 80);
+      if (!safeProject) {
+        return sendJson(res, 400, { ok: false, error: 'Thiếu tên thư mục project.' });
+      }
+      const projectDir = safeResolve(WORKSPACE_DIR, safeProject);
+      if (!projectDir || projectDir === WORKSPACE_DIR) {
+        return sendJson(res, 400, { ok: false, error: 'Tên project không hợp lệ.' });
+      }
+      fs.mkdirSync(projectDir, { recursive: true });
+
+      const rawRel = String(parsedUrl.searchParams.get('relPath') || 'uploaded-file')
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '');
+      const extractZip = parsedUrl.searchParams.get('extractZip') === '1' && /\.zip$/i.test(rawRel);
+
+      const destFile = extractZip
+        ? path.join('/tmp', `agy-upload-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.zip`)
+        : safeResolve(projectDir, rawRel);
+
+      if (!destFile) {
+        return sendJson(res, 400, { ok: false, error: 'Đường dẫn tệp không hợp lệ.' });
+      }
+      fs.mkdirSync(path.dirname(destFile), { recursive: true });
+
+      let received = 0;
+      let aborted = false;
+      const ws = fs.createWriteStream(destFile);
+
+      try {
+        await new Promise((resolve, reject) => {
+          req.on('data', (chunk) => {
+            received += chunk.length;
+            if (received > MAX_UPLOAD_BYTES) {
+              aborted = true;
+              ws.destroy();
+              reject(new Error('Tệp vượt quá giới hạn 150 MB.'));
+              req.destroy();
+              return;
+            }
+            if (!ws.write(chunk)) {
+              req.pause();
+              ws.once('drain', () => req.resume());
+            }
+          });
+          req.on('end', () => {
+            if (!aborted) ws.end();
+          });
+          req.on('error', (err) => {
+            ws.destroy();
+            reject(err);
+          });
+          ws.on('finish', resolve);
+          ws.on('error', reject);
+        });
+
+        if (extractZip) {
+          const pyExtract = [
+            'import os, sys, zipfile, shutil',
+            'zp, outdir = sys.argv[1], os.path.realpath(sys.argv[2])',
+            'with zipfile.ZipFile(zp, "r") as zf:',
+            '    infos = [i for i in zf.infolist() if not i.filename.startswith("__MACOSX/") and os.path.basename(i.filename) != ".DS_Store"]',
+            '    roots = set(i.filename.split("/", 1)[0] for i in infos if i.filename and not i.filename.startswith("/"))',
+            '    strip_prefix = (next(iter(roots)) + "/") if (len(roots) == 1 and any("/" in i.filename for i in infos)) else ""',
+            '    count = 0',
+            '    for info in infos:',
+            '        if info.is_dir(): continue',
+            '        rel = info.filename[len(strip_prefix):] if (strip_prefix and info.filename.startswith(strip_prefix)) else info.filename',
+            '        rel = rel.lstrip("/")',
+            '        if not rel: continue',
+            '        target = os.path.realpath(os.path.join(outdir, rel))',
+            '        if target != outdir and not target.startswith(outdir + os.sep): continue',
+            '        os.makedirs(os.path.dirname(target), exist_ok=True)',
+            '        with zf.open(info) as src, open(target, "wb") as dst:',
+            '            shutil.copyfileobj(src, dst)',
+            '        count += 1',
+            '    print(count)'
+          ].join('\n');
+
+          const resPy = spawnSync('python3', ['-c', pyExtract, destFile, projectDir], { encoding: 'utf8' });
+          try { fs.unlinkSync(destFile); } catch {}
+          if (resPy.status !== 0) {
+            return sendJson(res, 400, {
+              ok: false,
+              error: `Không thể giải nén file .zip: ${(resPy.stderr || resPy.stdout || '').trim()}`
+            });
+          }
+          const extractedCount = parseInt((resPy.stdout || '0').trim(), 10) || 0;
+          return sendJson(res, 200, {
+            ok: true,
+            project: safeProject,
+            folderPath: projectDir,
+            extractedCount
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          project: safeProject,
+          folderPath: projectDir,
+          file: rawRel,
+          bytes: received
+        });
+      } catch (err) {
+        try { fs.unlinkSync(destFile); } catch {}
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     return sendJson(res, 404, { error: 'Unknown cloud endpoint' });
   }
 
